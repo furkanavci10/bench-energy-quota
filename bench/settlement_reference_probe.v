@@ -6,11 +6,17 @@ module settlement_reference_probe;
     reg [5:0] half_id=0,meter_half_id=0;
     reg [2:0] requested=1,isolation_accepted=0;
     reg full_energy=0, emergency=0;
+    reg plan_write=0, plan_query=0, plan_ack=0;
+    reg [15:0] plan_transaction=16'h670a, query_transaction=16'h6709;
+    reg [7:0] plan_version=8'h8c, query_version=8'h8a;
+    integer old_plan_query=-1, new_plan_write=-1;
     reg audit_valid=0,audit_ready=1;
     reg [23:0] old_report=24'h893f4b;
     integer mode,tick, old_late=-1,next_request=-1,held=0, accepted=0;
     always #5 clk=~clk;
     always @(posedge clk) begin
+        if(plan_write && plan_transaction==16'h670a) new_plan_write=tick-1;
+        if(plan_query && query_transaction==16'h6709 && new_plan_write>=0) old_plan_query=tick-1;
         if(audit_valid && !audit_ready) begin
             held=held+1;
             if(hold_epoch!=8'h89 || old_report!==24'h893f4b) $finish_and_return(2);
@@ -36,14 +42,17 @@ module settlement_reference_probe;
             meter_half_id=63;
             full_energy=mode==1;
             emergency=mode==2 && tick==41;
+            plan_write=mode==2 && tick==321;
+            plan_query=mode==2 && tick==342;
+            plan_ack=mode==2 && tick==358;
             audit_valid=tick>=324 && tick<=355;
             audit_ready=tick<324 || tick>=340;
         end
         if(accepted!=(mode==3?1:2) || next_request!=320 || old_late!=(mode==1?338:343)
-           || held!=16)
+           || held!=16 || old_plan_query!=(mode==2?342:-1))
             $finish_and_return(3);
-        $display("settle case=%0d next_window_open=%0d old_meter_receipt=%0d accepted=%0d audit_held=%0d old_window=%02x current=%02x",
-                 mode,next_request,old_late,accepted,held,hold_epoch,epoch);
+        $display("settle case=%0d next_window_open=%0d old_meter_receipt=%0d accepted=%0d audit_held=%0d old_window=%02x current=%02x plan_write=%0d prior_plan_query=%0d",
+                 mode,next_request,old_late,accepted,held,hold_epoch,epoch,new_plan_write,old_plan_query);
         $finish;
     end
 endmodule
